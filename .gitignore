@@ -1,0 +1,8 @@
+# The *.p8 rule matters most: it keeps an APNs key out of the repository.
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+**.p8
+.DS_Store
