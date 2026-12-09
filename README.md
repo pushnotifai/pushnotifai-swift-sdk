@@ -13,7 +13,7 @@ Swift 6, iOS 16+ / macOS 13+, no third-party dependencies.
 ## Install
 
 ```swift
-.package(url: "https://github.com/pushnotifai/pushnotifai-swift-sdk", exact: "1.0.0"),
+.package(url: "https://github.com/pushnotifai/pushnotifai-swift-sdk", exact: "1.0.1"),
 ```
 
 Add the `PushNotifAI` product to your app target. Pin exactly: the version you
@@ -106,3 +106,7 @@ pushes: [`NSE-SETUP.md`](NSE-SETUP.md).
 The split is deliberate: `PushNotifAI` touches `UIApplication`, which must never
 link into an extension binary. An extension depends on `PushNotifAINSE` and
 `PushNotifAICore`, never on `PushNotifAI`.
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).
