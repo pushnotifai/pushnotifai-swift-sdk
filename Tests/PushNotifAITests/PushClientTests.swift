@@ -203,9 +203,13 @@ private func makeClient(
     let client = PushClient(
         config: config,
         transport: transport,
-        install: .init(id: "install-\(UUID().uuidString)", isFresh: freshInstall),
+        install: .init(
+            id: "install-\(UUID().uuidString)",
+            installedAt: freshInstall ? Date(timeIntervalSince1970: 1_800_000_000) : nil
+        ),
         storageDirectory: dir,
-        recording: RecordingContext(environment: buildEnvironment, appVersion: appVersion)
+        recording: RecordingContext(environment: buildEnvironment, appVersion: appVersion),
+        distribution: .release
     )
     return (client, dir)
 }
@@ -430,7 +434,7 @@ struct BufferTests {
         let revived = PushClient(
             config: config,
             transport: transport,
-            install: .init(id: "install-revived", isFresh: false),
+            install: .init(id: "install-revived", installedAt: nil),
             storageDirectory: dir
         )
 
@@ -551,7 +555,7 @@ struct NotifPermissionTests {
 
 @Suite("App lifecycle")
 struct LifecycleTests {
-    @Test("a fresh install is reported once, with its version")
+    @Test("a fresh install is reported once, with its version and install time")
     func freshInstall() async {
         let transport = FakeTransport()
         let (client, dir) = makeClient(
@@ -560,6 +564,8 @@ struct LifecycleTests {
         await client.flush()
         #expect(await transport.sentEventNames() == ["$app_installed"])
         #expect(await transport.propertyValue("version") == "1.0")
+        #expect(await transport.propertyValue("installed_at") == "2027-01-15T08:00:00Z")
+        #expect(await transport.propertyValue("distribution") == "release")
 
         // The next launch of the same install, same version.
         let next = FakeTransport()

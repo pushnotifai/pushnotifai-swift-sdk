@@ -13,7 +13,7 @@ Swift 6, iOS 16+ / macOS 13+, no third-party dependencies.
 ## Install
 
 ```swift
-.package(url: "https://github.com/pushnotifai/pushnotifai-swift-sdk", exact: "1.0.1"),
+.package(url: "https://github.com/pushnotifai/pushnotifai-swift-sdk", exact: "1.1.0"),
 ```
 
 Add the `PushNotifAI` product to your app target. Pin exactly: the version you
@@ -42,7 +42,7 @@ from yours:
 
 | Event | When |
 |---|---|
-| `$app_installed` | The first launch of a fresh install (a reinstall counts). Carries `version`. See the note below. |
+| `$app_installed` | The first launch of a fresh install (a reinstall counts). Carries `version`, `installed_at` and `distribution`. See the note below. |
 | `$app_updated` | The first launch after your app's version (`CFBundleShortVersionString`) changed. Carries `previous_version` and `version`. |
 | `$app_open` | The app is opened, including the cold launch. Carries `from_background`, which is `"false"` exactly once per launch. Returning from Control Center, the app switcher, a call or a permission alert is not an open. |
 | `$app_backgrounded` | The user left the app, ending the session `$app_open` started. |
@@ -50,11 +50,31 @@ from yours:
 | `$notification_delivered` | The NSE processed a push on-device (see below). |
 | `$notification_tapped` / `$notification_dismissed` | The user tapped or swiped away one of our notifications. |
 
-**Existing users count as installs once.** The SDK has no record of a device
-before its first launch with the SDK, so when you ship it in an update, every
-existing user reports `$app_installed` on their first launch of that update.
-Guard any flow triggered by `$app_installed` (for example a welcome series) so
-it does not fire at your whole user base on release day.
+**Existing users are not installs.** When you ship the SDK in an update, every
+existing user's first launch with it is the SDK's first launch on that device,
+so it reports `$app_installed`. It also reports when the app was installed:
+`installed_at`, the date iOS created the app's data container, which updates
+keep, and `distribution`: `release` for an App Store, TestFlight, enterprise or
+Developer ID build, `test` for one run from Xcode, an ad hoc build or the
+simulator. PushNotifAI ignores an install from before your app adopted the SDK -
+the arrival of the first install reported by a release build - so a flow it
+triggers (for example a welcome series) does not reach your whole user base on
+release day. Everyone who installs after that counts, however late they first
+open the app. The limits:
+
+- The install that marks adoption is itself not counted, even if it is new.
+  It is usually one of your testers.
+- Someone who installs the version before the SDK after that, and updates
+  later, counts as a new install when they do. A TestFlight, enterprise or
+  Developer ID build marks adoption too, so keep the gap between the first of
+  those with the SDK and its release short.
+- Test builds never mark adoption, so before it every install from one
+  counts.
+- A phone whose clock was badly wrong when the app was installed can be
+  counted wrongly. That is one device, never your user base.
+- If the install time cannot be read, the SDK reports no install: a missed
+  welcome costs far less than one sent to everyone. On macOS outside the App
+  Sandbox there is no container, so no install is reported there.
 
 The app lifecycle events are here so retention means the same thing in every
 app and does not change when you rework your own event names. Set

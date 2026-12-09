@@ -33,6 +33,17 @@ public enum LifecycleEventName {
     /// The first launch after the app's version changed. See `AppLaunch`.
     public static let appUpdated = "$app_updated"
 
+    /// On `$app_installed`: when the app was installed, which can be long
+    /// before the SDK first ran. The server uses it to tell a new install
+    /// from someone who had the app before it shipped the SDK.
+    public static let installedAtProperty = "installed_at"
+
+    /// On `$app_installed`: `release` for a build the app's users run (App
+    /// Store, TestFlight, enterprise, Developer ID), `test` for one its
+    /// developers test with (Xcode, ad hoc, the simulator). Only a release
+    /// can mark when the app shipped the SDK.
+    public static let distributionProperty = "distribution"
+
     /// The app version this launch is running, on both events above.
     public static let versionProperty = "version"
 

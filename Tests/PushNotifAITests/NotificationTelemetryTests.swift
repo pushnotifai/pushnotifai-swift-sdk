@@ -194,7 +194,7 @@ struct SpoolDrainTests {
         let client = PushClient(
             config: config,
             transport: transport,
-            install: .init(id: "install-drain", isFresh: false),
+            install: .init(id: "install-drain", installedAt: nil),
             storageDirectory: FileManager.default.temporaryDirectory
                 .appendingPathComponent("pushnotifai-tests-\(UUID().uuidString)"),
             spool: spool,
@@ -383,7 +383,7 @@ struct ResponseDedupeTests {
         let client = PushClient(
             config: config,
             transport: transport,
-            install: .init(id: "install-dedupe", isFresh: false),
+            install: .init(id: "install-dedupe", installedAt: nil),
             storageDirectory: FileManager.default.temporaryDirectory
                 .appendingPathComponent("pushnotifai-tests-\(UUID().uuidString)")
         )
@@ -436,7 +436,7 @@ struct ResponseHandlingTests {
         let client = PushClient(
             config: config,
             transport: transport,
-            install: .init(id: "install-tap", isFresh: false),
+            install: .init(id: "install-tap", installedAt: nil),
             storageDirectory: FileManager.default.temporaryDirectory
                 .appendingPathComponent("pushnotifai-tests-\(UUID().uuidString)")
         )

@@ -210,7 +210,8 @@ public actor PushClient {
         install: InstallID.Resolution,
         storageDirectory: URL? = nil,
         spool: Spool? = nil,
-        recording: RecordingContext = .current
+        recording: RecordingContext = .current,
+        distribution: BuildDistribution = .current
     ) {
         let installId = install.id
         self.config = config
@@ -244,10 +245,11 @@ public actor PushClient {
         let launch = AppVersionHistory(
             fileURL: directory.appendingPathComponent("app-version")
         ).recordLaunch(
-            isFreshInstall: install.isFresh,
+            installedAt: install.installedAt,
             currentVersion: recording.appVersion
         )
-        let launchEvent = config.capturesAppLifecycleEvents ? launch.makeEvent() : nil
+        let launchEvent = config.capturesAppLifecycleEvents
+            ? launch.makeEvent(distribution: distribution) : nil
         let buffer = EventBuffer(
             fileURL: directory.appendingPathComponent("events.json"),
             capacity: config.bufferCapacity

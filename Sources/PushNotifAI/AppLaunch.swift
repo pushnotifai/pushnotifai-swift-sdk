@@ -5,27 +5,30 @@ import PushNotifAICore
  * What this launch is relative to the last one the SDK saw: the first launch
  * of a fresh install, the first launch after an update, or neither.
  *
- * "Fresh install" means `InstallID` minted the id for this launch (see
- * `InstallID.Resolution`), not "no history found". A launch that holds an
- * install id but no stored version is neither: calling it an install could
- * fire a welcome flow at people who have had the app for months. A missing
- * previous version is likewise never an update: that launch only records the
- * version, and the next change is the first one reported.
+ * "Fresh install" means `InstallID` minted the id for this launch and could
+ * read when the app was installed (see `InstallID.resolveForLaunch`), not "no
+ * history found". It may still be an existing user's first launch with the
+ * SDK: the install time it carries is what lets the server tell. A launch
+ * that holds an install id but no stored version is not an install either.
+ * A missing previous version is likewise never an update: that launch only
+ * records the version, and the next change is the first one reported.
  *
  * A reinstall is an install - iOS deletes the id and the storage directory
  * with the app - which is also how the device row counts it.
  */
 enum AppLaunch: Equatable {
-    case installed(version: String?)
+    case installed(version: String?, installedAt: Date)
     case updated(from: String, to: String)
     case unchanged
 
     static func classify(
-        isFreshInstall: Bool,
+        installedAt: Date?,
         previousVersion: String?,
         currentVersion: String?
     ) -> AppLaunch {
-        if isFreshInstall { return .installed(version: currentVersion) }
+        if let installedAt {
+            return .installed(version: currentVersion, installedAt: installedAt)
+        }
         guard let previousVersion, let currentVersion,
             previousVersion != currentVersion
         else { return .unchanged }
@@ -33,16 +36,20 @@ enum AppLaunch: Equatable {
     }
 
     /// The event to report, or nil for `.unchanged`. A function because each
-    /// call mints a new event id and timestamp.
-    func makeEvent() -> PushEvent? {
+    /// call mints a new event id and timestamp. `distribution` is this
+    /// build's, which an install reports.
+    func makeEvent(distribution: BuildDistribution) -> PushEvent? {
         switch self {
-        case .installed(let version):
-            PushEvent(
-                name: LifecycleEventName.appInstalled,
-                properties: version.map { [LifecycleEventName.versionProperty: $0] } ?? [:]
-            )
+        case .installed(let version, let installedAt):
+            var properties = [
+                // RFC 3339 in UTC, to the second.
+                LifecycleEventName.installedAtProperty: installedAt.formatted(.iso8601),
+                LifecycleEventName.distributionProperty: distribution.rawValue,
+            ]
+            properties[LifecycleEventName.versionProperty] = version
+            return PushEvent(name: LifecycleEventName.appInstalled, properties: properties)
         case .updated(let from, let to):
-            PushEvent(
+            return PushEvent(
                 name: LifecycleEventName.appUpdated,
                 properties: [
                     LifecycleEventName.previousVersionProperty: from,
@@ -50,7 +57,7 @@ enum AppLaunch: Equatable {
                 ]
             )
         case .unchanged:
-            nil
+            return nil
         }
     }
 }
@@ -71,13 +78,13 @@ struct AppVersionHistory {
 
     /// Classifies this launch and records its version, in one step so the
     /// same update is never reported twice.
-    func recordLaunch(isFreshInstall: Bool, currentVersion: String?) -> AppLaunch {
+    func recordLaunch(installedAt: Date?, currentVersion: String?) -> AppLaunch {
         let previous = try? String(contentsOf: fileURL, encoding: .utf8)
         if let currentVersion, currentVersion != previous {
             try? Data(currentVersion.utf8).write(to: fileURL, options: .atomic)
         }
         return AppLaunch.classify(
-            isFreshInstall: isFreshInstall,
+            installedAt: installedAt,
             previousVersion: previous,
             currentVersion: currentVersion
         )
