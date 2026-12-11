@@ -14,12 +14,17 @@ struct PendingMetadata: Codable, Equatable {
     /// The user `values` belongs to. Non-nil exactly while `values` is
     /// non-empty; see `MetadataStore.setOwner`.
     var userId: String?
+    /// The customer server's signature for `userId`, when the app passed one
+    /// to `identify`. Kept with the id so a write delivered after a relaunch
+    /// is still signed: an app that requires verified users refuses it
+    /// otherwise.
+    var userSignature: String?
     var values: [String: UserMetadataValue]
     /// Written before any `identify` on this launch, so it has no user to go
     /// out under. The next `identify` adopts it.
     var orphaned: [String: UserMetadataValue]
 
-    static let empty = PendingMetadata(userId: nil, values: [:], orphaned: [:])
+    static let empty = PendingMetadata(userId: nil, userSignature: nil, values: [:], orphaned: [:])
 
     /**
      * Decoded field by field, defaulting anything absent.
@@ -32,6 +37,7 @@ struct PendingMetadata: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         userId = try container.decodeIfPresent(String.self, forKey: .userId)
+        userSignature = try container.decodeIfPresent(String.self, forKey: .userSignature)
         values =
             try container.decodeIfPresent(
                 [String: UserMetadataValue].self, forKey: .values
@@ -44,10 +50,12 @@ struct PendingMetadata: Codable, Equatable {
 
     init(
         userId: String?,
+        userSignature: String?,
         values: [String: UserMetadataValue],
         orphaned: [String: UserMetadataValue]
     ) {
         self.userId = userId
+        self.userSignature = userSignature
         self.values = values
         self.orphaned = orphaned
     }
@@ -72,6 +80,8 @@ final class MetadataStore {
     }
 
     var userId: String? { pending.userId }
+    /// The signature that goes out with `userId`, if the app passed one.
+    var userSignature: String? { pending.userSignature }
     /// The bag that can actually be sent: owned by a known user.
     var values: [String: UserMetadataValue] { pending.values }
     /// Nothing to send *and* nothing waiting for a user to claim it.
@@ -82,7 +92,7 @@ final class MetadataStore {
      * yet - the "set traits, then identify" case, which the next `identify`
      * adopts rather than dropping.
      */
-    func merge(_ values: [String: UserMetadataValue], owner: String?) {
+    func merge(_ values: [String: UserMetadataValue], owner: String?, signature: String?) {
         guard !values.isEmpty else { return }
         guard let owner else {
             /*
@@ -101,7 +111,7 @@ final class MetadataStore {
             pending.values = [:]
         }
         for (key, value) in values { pending.values[key] = value }
-        setOwner(owner)
+        setOwner(owner, signature: signature)
         persist()
     }
 
@@ -115,7 +125,7 @@ final class MetadataStore {
      * back-attributing one account's events to the next. Unowned values adopt
      * this user, so writing traits before identifying is not a trap.
      */
-    func bind(userId: String, merging values: [String: UserMetadataValue]) {
+    func bind(userId: String, signature: String?, merging values: [String: UserMetadataValue]) {
         if let existing = pending.userId, existing != userId {
             // Another account's undelivered traits. Dropped rather than sent:
             // the same reasoning that stops the server back-attributing one
@@ -131,7 +141,7 @@ final class MetadataStore {
         pending.orphaned = [:]
 
         for (key, value) in values { pending.values[key] = value }
-        setOwner(userId)
+        setOwner(userId, signature: signature)
         persist()
     }
 
@@ -146,7 +156,7 @@ final class MetadataStore {
         for (key, value) in sent where pending.values[key] == value {
             pending.values.removeValue(forKey: key)
         }
-        setOwner(pending.userId)
+        setOwner(pending.userId, signature: pending.userSignature)
         persist()
     }
 
@@ -161,8 +171,9 @@ final class MetadataStore {
      * whoever was signed in last, and since the request carries device
      * context, it re-bound the device to them too.
      */
-    private func setOwner(_ userId: String?) {
+    private func setOwner(_ userId: String?, signature: String?) {
         pending.userId = pending.values.isEmpty ? nil : userId
+        pending.userSignature = pending.userId == nil ? nil : signature
     }
 
     func clear() {

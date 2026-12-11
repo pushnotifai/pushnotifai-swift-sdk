@@ -502,6 +502,90 @@ struct IdentityTests {
     }
 }
 
+@Suite("Verified users")
+struct VerifiedUserTests {
+    private let signature = String(repeating: "ab", count: 32)
+
+    @Test("identify sends the server's signature as user_signature")
+    func sendsSignature() async {
+        let transport = FakeTransport()
+        let (client, _) = makeClient(transport: transport)
+
+        await client.identify(userId: "user-42", signature: signature)
+
+        #expect(await eventually { await transport.identifyCount() == 1 })
+        #expect(await transport.lastIdentifyJSON()?.contains("\"user_signature\":\"\(signature)\"") == true)
+    }
+
+    @Test("an identify without a signature keeps the wire shape it always had")
+    func noSignatureNoField() async {
+        let transport = FakeTransport()
+        let (client, _) = makeClient(transport: transport)
+
+        await client.identify(userId: "user-42")
+
+        #expect(await eventually { await transport.identifyCount() == 1 })
+        #expect(await transport.lastIdentifyJSON()?.contains("user_signature") == false)
+    }
+
+    @Test("metadata written after identify goes out signed")
+    func metadataIsSigned() async {
+        let transport = FakeTransport()
+        let (client, _) = makeClient(transport: transport)
+
+        await client.identify(userId: "u-1", signature: signature)
+        await client.setUserMetadata(["plan": "pro"])
+
+        #expect(await eventually { await transport.identifyCount() == 2 })
+        #expect(await transport.lastIdentifyJSON()?.contains(signature) == true)
+    }
+
+    @Test("pending metadata is still signed after a relaunch")
+    func signatureSurvivesRelaunch() async {
+        let failing = FakeTransport()
+        let (first, dir) = makeClient(transport: failing)
+
+        await first.identify(userId: "u-1", signature: signature)
+        #expect(await eventually { await failing.identifyCount() == 1 })
+        await failing.enqueueFailure(TransportError.transient(status: nil))
+        await first.setUserMetadata(["plan": "pro"])
+        #expect(await eventually { await failing.identifyCount() == 2 })
+
+        let transport = FakeTransport()
+        let (second, _) = makeClient(transport: transport, storageDirectory: dir)
+        await second.flush()
+
+        #expect(await eventually { await transport.identifyCount() == 1 })
+        #expect(await transport.lastIdentifyUserId() == "u-1")
+        #expect(await transport.lastIdentifyJSON()?.contains(signature) == true)
+    }
+
+    @Test("a new signature for the same user is sent, not skipped")
+    func newSignatureResends() async {
+        let transport = FakeTransport()
+        let (client, _) = makeClient(transport: transport)
+
+        await client.identify(userId: "u-1")
+        await client.identify(userId: "u-1", signature: signature)
+
+        #expect(await eventually { await transport.identifyCount() == 2 })
+        #expect(await transport.lastIdentifyJSON()?.contains(signature) == true)
+    }
+
+    @Test("reset forgets the signature")
+    func resetForgetsSignature() async {
+        let transport = FakeTransport()
+        let (client, _) = makeClient(transport: transport)
+
+        await client.identify(userId: "u-1", signature: signature)
+        await client.reset()
+        await client.identify(userId: "u-2")
+
+        #expect(await eventually { await transport.identifyCount() == 2 })
+        #expect(await transport.lastIdentifyJSON()?.contains("user_signature") == false)
+    }
+}
+
 @Suite("Notification permission")
 struct NotifPermissionTests {
     @Test("the first reading reports nothing, a change reports from and to")

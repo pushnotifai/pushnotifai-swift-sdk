@@ -36,12 +36,18 @@ public enum Push {
         Task { await client.track(name, properties: properties) }
     }
 
+    /// Links this install to your user. Pass `signature` - your server's
+    /// `HMAC-SHA256(identity secret, userId)` as lowercase hex - when the app
+    /// requires verified users, which every new app does.
+    ///
+    ///     Push.identify(user.id, signature: session.pushSignature)
     public static func identify(
         _ userId: String,
+        signature: String? = nil,
         metadata: [String: UserMetadataValue] = [:]
     ) {
         guard let client = state.client else { return }
-        Task { await client.identify(userId: userId, metadata: metadata) }
+        Task { await client.identify(userId: userId, signature: signature, metadata: metadata) }
     }
 
     /// Merges app-defined metadata onto the current user. Keys passed are

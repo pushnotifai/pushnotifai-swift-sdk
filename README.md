@@ -13,7 +13,7 @@ Swift 6, iOS 16+ / macOS 13+, no third-party dependencies.
 ## Install
 
 ```swift
-.package(url: "https://github.com/pushnotifai/pushnotifai-swift-sdk", exact: "1.1.0"),
+.package(url: "https://github.com/pushnotifai/pushnotifai-swift-sdk", exact: "1.2.0"),
 ```
 
 Add the `PushNotifAI` product to your app target. Pin exactly: the version you
@@ -25,7 +25,7 @@ build should be one you chose, not one a resolver picked.
 Push.configure(
     PushConfiguration(apiKey: "<ingest key>", baseURL: URL(string: "https://...")!)
 )
-Push.identify(userId)
+Push.identify(userId, signature: pushSignature) // signed by your server: see "Verify users" in the docs
 Push.track("lesson_completed", properties: ["case_id": caseId])
 ```
 

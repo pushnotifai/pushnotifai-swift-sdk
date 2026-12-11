@@ -195,6 +195,10 @@ package struct TokenRegistrationBody: Encodable {
 package struct IdentifyBody: Encodable {
     package let device: DeviceContext
     package let userId: String
+    /// The customer server's `HMAC-SHA256(identity secret, user_id)`, proving
+    /// the user is the one signed in. Omitted when nil, for apps that do not
+    /// require verified users.
+    package let userSignature: String?
     /// Omitted entirely when nil - the synthesized encoder uses
     /// `encodeIfPresent` for optionals - so a plain identify keeps exactly the
     /// wire shape it had before metadata existed.
@@ -203,16 +207,19 @@ package struct IdentifyBody: Encodable {
     package init(
         device: DeviceContext,
         userId: String,
+        userSignature: String? = nil,
         metadata: [String: UserMetadataValue]? = nil
     ) {
         self.device = device
         self.userId = userId
+        self.userSignature = userSignature
         self.metadata = metadata
     }
 
     enum CodingKeys: String, CodingKey {
         case device
         case userId = "user_id"
+        case userSignature = "user_signature"
         case metadata
     }
 }
