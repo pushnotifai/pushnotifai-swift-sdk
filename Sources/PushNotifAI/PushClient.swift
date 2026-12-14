@@ -1,9 +1,5 @@
 import Foundation
-import os
 import PushNotifAICore
-
-/// Where the SDK says what the app's developer needs to fix, in the Xcode console and Console.app.
-private let identifyLog = Logger(subsystem: "ai.pushnotif.sdk", category: "identify")
 
 /// How soon an event needs to reach the server.
 public enum EventPriority: Sendable {
@@ -163,9 +159,6 @@ public actor PushClient {
     /// Set by `identify`. Recorded so a re-identify after a cold launch is a
     /// no-op rather than a redundant round trip.
     private var currentUserId: String?
-    /// The signature `identify` was given for `currentUserId`, sent again with
-    /// every metadata write for that user.
-    private var currentUserSignature: String?
 
     /// User metadata written but not yet accepted by the server. Disk-backed,
     /// so a trait set on a plane is still delivered after the app is relaunched.
@@ -405,28 +398,21 @@ public actor PushClient {
     ///
     /// Metadata merges: keys passed are upserted, keys left out are untouched,
     /// and a `nil` value removes the key.
-    ///
-    /// `signature` is your server's `HMAC-SHA256(identity secret, userId)`,
-    /// as lowercase hex. An app that requires verified users refuses an
-    /// identify without one, so a key pulled out of the app cannot claim to be
-    /// someone else. Compute it on your server, never in the app.
     public func identify(
         userId: String,
-        signature: String? = nil,
         metadata: [String: UserMetadataValue] = [:]
     ) async {
-        let changed = userId != currentUserId || signature != currentUserSignature
-        metadataStore.bind(userId: userId, signature: signature, merging: metadata)
+        let isNewUser = userId != currentUserId
+        metadataStore.bind(userId: userId, merging: metadata)
 
         // Same user, nothing pending: still the no-op it always was.
-        guard changed || !metadataStore.isEmpty else { return }
+        guard isNewUser || !metadataStore.isEmpty else { return }
         currentUserId = userId
-        currentUserSignature = signature
 
         await flushEvents()
 
         if metadataStore.isEmpty {
-            _ = await postIdentify(userId: userId, signature: signature, metadata: nil)
+            _ = await postIdentify(userId: userId, metadata: nil)
         } else {
             /*
              * If a metadata write is already in the air this defers rather
@@ -450,7 +436,7 @@ public actor PushClient {
     public func setUserMetadata(_ metadata: [String: UserMetadataValue]) async {
         guard !metadata.isEmpty else { return }
         // Unowned when no identify has happened yet; the next one adopts them.
-        metadataStore.merge(metadata, owner: currentUserId, signature: currentUserSignature)
+        metadataStore.merge(metadata, owner: currentUserId)
         await sendPendingMetadata()
     }
 
@@ -466,7 +452,6 @@ public actor PushClient {
 
     public func reset() {
         currentUserId = nil
-        currentUserSignature = nil
         // Undelivered traits describe the account being left. Letting them ride
         // out under the next user's id would attribute one person's data to
         // another - the client-side half of the rule that stops the server
@@ -567,9 +552,7 @@ public actor PushClient {
         guard !snapshot.isEmpty else { return }
 
         isSendingMetadata = true
-        let accepted = await postIdentify(
-            userId: userId, signature: metadataStore.userSignature, metadata: snapshot
-        )
+        let accepted = await postIdentify(userId: userId, metadata: snapshot)
         if accepted {
             metadataStore.remove(sent: snapshot)
         }
@@ -591,13 +574,11 @@ public actor PushClient {
     /// trade `sendOneBatch` makes for events).
     private func postIdentify(
         userId: String,
-        signature: String?,
         metadata: [String: UserMetadataValue]?
     ) async -> Bool {
         let body = IdentifyBody(
             device: deviceContext,
             userId: userId,
-            userSignature: signature,
             metadata: metadata
         )
         guard let data = try? JSONEncoder.pushNotifAI.encode(body) else {
@@ -608,18 +589,7 @@ public actor PushClient {
                 path: "v1/identify", body: data, apiKey: config.apiKey
             )
             return true
-        } catch TransportError.permanent(let status) {
-            if status == 401 {
-                // Nothing else tells the developer: the user simply stays
-                // anonymous. The dashboard's Keys page shows it too.
-                // A wrong ingest key is a 401 too, so name both causes.
-                let reason = signature == nil
-                    ? "It carried no signature, and the app may require verified users"
-                    : "Its signature may not match a live identity secret"
-                identifyLog.error(
-                    "PushNotifAI refused identify (HTTP 401). \(reason, privacy: .public), or the ingest key is wrong. Signing: https://docs.pushnotif.ai/sdk/verifying-users"
-                )
-            }
+        } catch TransportError.permanent {
             return true
         } catch {
             return false
